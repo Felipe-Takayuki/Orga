@@ -112,7 +112,7 @@ func (a *Agent) createTask(ctx context.Context, act Action) (string, error) {
 		t.Priority = p
 	}
 	if act.DueDate != nil {
-		d, err := domain.NormalizeDate(*act.DueDate)
+		d, err := a.resolveDueDate(*act.DueDate)
 		if err != nil {
 			return "", fmt.Errorf("não criei %q: %w", title, err)
 		}
@@ -182,7 +182,7 @@ func (a *Agent) updateTask(ctx context.Context, act Action) (string, error) {
 		t.Priority = p
 	}
 	if act.DueDate != nil {
-		d, err := domain.NormalizeDate(*act.DueDate)
+		d, err := a.resolveDueDate(*act.DueDate)
 		if err != nil {
 			return "", err
 		}
@@ -267,7 +267,7 @@ func (a *Agent) rescheduleTask(ctx context.Context, act Action) (string, error) 
 	if act.DueDate == nil {
 		return "", fmt.Errorf("informe a nova data da tarefa #%d", t.ID)
 	}
-	dueDate, err := domain.NormalizeDate(*act.DueDate)
+	dueDate, err := a.resolveDueDate(*act.DueDate)
 	if err != nil {
 		return "", err
 	}
@@ -302,7 +302,7 @@ func (a *Agent) createGoal(ctx context.Context, act Action) (string, error) {
 		Status:      domain.GoalActive,
 	}
 	if act.TargetDate != nil {
-		d, err := domain.NormalizeDate(*act.TargetDate)
+		d, err := a.resolveDueDate(*act.TargetDate)
 		if err != nil {
 			return "", fmt.Errorf("não criei a meta %q: %w", title, err)
 		}
@@ -338,7 +338,7 @@ func (a *Agent) updateGoal(ctx context.Context, act Action) (string, error) {
 		g.Description = clipRunes(strings.TrimSpace(*act.Description), 2000)
 	}
 	if act.TargetDate != nil {
-		d, err := domain.NormalizeDate(*act.TargetDate)
+		d, err := a.resolveDueDate(*act.TargetDate)
 		if err != nil {
 			return "", err
 		}
@@ -375,7 +375,7 @@ func (a *Agent) addMilestone(ctx context.Context, act Action) (string, error) {
 	}
 	m := domain.Milestone{GoalID: *goalID, Title: title, Status: domain.StatusOpen}
 	if act.DueDate != nil {
-		d, err := domain.NormalizeDate(*act.DueDate)
+		d, err := a.resolveDueDate(*act.DueDate)
 		if err != nil {
 			return "", err
 		}
@@ -395,7 +395,7 @@ func (a *Agent) planDay(ctx context.Context, act Action) (string, error) {
 	now := a.now()
 	date := now.Format(domain.DateLayout)
 	if strings.TrimSpace(act.Date) != "" {
-		d, err := domain.NormalizeDate(act.Date)
+		d, err := a.resolveDueDate(act.Date)
 		if err != nil {
 			return "", err
 		}

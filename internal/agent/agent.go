@@ -93,6 +93,8 @@ func (a *Agent) Handle(ctx context.Context, chatID int64, text string) (string, 
 		}
 	}
 
+	resp, raw = a.maybeCreateAnyway(ctx, messages, raw, resp, text)
+
 	lines := a.Execute(ctx, resp.Actions)
 	parts := make([]string, 0, 2)
 	if reply := sanitizeReply(resp.Reply); reply != "" {
@@ -144,10 +146,11 @@ Hoje é %s, %s (%s). Responda SEMPRE com um único objeto JSON, sem texto fora d
 Regras:
 - "reply" é o que o usuário lê além do resultado das ações. Use no máximo 3 frases.
 - Qualquer criação, conclusão, alteração, reagendamento ou meta DEVE vir com a ação correspondente. Nunca diga que fez algo sem a ação.
-- Datas no formato AAAA-MM-DD. Horas no formato HH:MM, no fuso local. Resolva datas relativas ("amanhã", "sexta") para a data concreta.
+- Datas no formato AAAA-MM-DD. Horas no formato HH:MM, no fuso local. Resolva datas relativas ("hoje", "amanhã", "sexta") para a data concreta.
+- Em create_task, due_date e due_time são OPCIONAIS. Se o usuário citar uma data ("hoje", "amanhã", "sexta"), crie a tarefa NA MESMA RESPOSTA com essa due_date e sem due_time. NUNCA pergunte o horário para criar uma tarefa; o horário só existe se o usuário disser.
+- Só pergunte alguma coisa se o título for vago (ex.: "cria uma tarefa" sem dizer o quê). Se já dá para saber o que fazer, execute a ação.
 - Use apenas IDs que aparecem no contexto. Se o ID não estiver claro, pergunte no reply.
 - Títulos de tarefa: curtos, no infinitivo, específicos. Não invente informações.
-- Se faltar um dado essencial, faça uma pergunta curta no reply e não execute ação.
 - Se o usuário só conversar, devolva reply e actions vazio.
 
 Ações disponíveis:
@@ -164,10 +167,51 @@ Ações disponíveis:
 Exemplos:
 Usuário: "marca dentista amanhã às 15h"
 {"reply":"Marquei o dentista amanhã às 15h.","actions":[{"type":"create_task","title":"Ir ao dentista","due_date":"%s","due_time":"15:00","priority":"alta"}]}
+Usuário: "fazer tarefa kumon hoje"
+{"reply":"Criei a tarefa de Kumon para hoje.","actions":[{"type":"create_task","title":"Fazer tarefa Kumon","due_date":"%s"}]}
+Usuário: "criar tarefa comprar pão"
+{"reply":"Anotei.","actions":[{"type":"create_task","title":"Comprar pão"}]}
 Usuário: "o que tenho hoje?"
 {"reply":"Veja o seu dia:","actions":[{"type":"query_tasks","query":"hoje"}]}
 Usuário: "concluí a 12"
-{"reply":"Boa! Menos uma.","actions":[{"type":"complete_task","id":12}]}`, weekday, now.Format(domain.DateLayout), a.loc.String(), tomorrow)
+{"reply":"Boa! Menos uma.","actions":[{"type":"complete_task","id":12}]}`,
+		weekday, now.Format(domain.DateLayout), a.loc.String(), tomorrow, now.Format(domain.DateLayout))
+}
+
+// maybeCreateAnyway cobre modelos fracos que, mesmo com a instrução de criar,
+// devolvem uma pergunta sobre data/horário sem executar ação. Faz no máximo uma
+// nova tentativa e, se ainda assim não houver ação, cria a tarefa pela via
+// determinística a partir do texto do usuário.
+func (a *Agent) maybeCreateAnyway(ctx context.Context, messages []ChatMessage, raw string, resp Response, text string) (Response, string) {
+	if len(resp.Actions) > 0 || !looksLikeCreateRequest(text) || !asksToClarifyDue(resp.Reply) {
+		return resp, raw
+	}
+
+	fix := append(append([]ChatMessage{}, messages...),
+		ChatMessage{Role: "assistant", Content: raw},
+		ChatMessage{Role: "user", Content: "Não pergunte data nem horário: ambos são opcionais em create_task. " +
+			"Crie a tarefa agora com o que já sabe. Se citei 'hoje', 'amanhã' ou um dia da semana, use a data correspondente e deixe due_time vazio. " +
+			"Responda apenas com o objeto JSON."},
+	)
+	if newRaw, err := a.llm.Chat(ctx, fix); err == nil {
+		if r2, err := parseResponse(newRaw); err == nil && len(r2.Actions) > 0 {
+			return r2, newRaw
+		}
+	}
+
+	title := titleFromRequest(text)
+	if title == "" {
+		return resp, raw
+	}
+	a.log.Warn("modelo insistiu em pedir data/hora; criando tarefa pela via direta", "texto", clipRunes(text, 120))
+	act := Action{Type: "create_task", Title: &title}
+	if date, ok := relativeDate(text, a.now().In(a.loc)); ok {
+		act.DueDate = &date
+	}
+	if tm, ok := timeFromRequest(text); ok {
+		act.DueTime = &tm
+	}
+	return Response{Actions: []Action{act}}, raw
 }
 
 func (a *Agent) buildContext(ctx context.Context, now time.Time, history []store.Message, text string) string {

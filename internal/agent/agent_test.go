@@ -201,6 +201,63 @@ func TestHandleCreatesTask(t *testing.T) {
 	}
 }
 
+func TestHandleCreatesTaskWhenModelAsksDueDate(t *testing.T) {
+	t.Parallel()
+	a, st, _ := newTestAgent(t, chatServer(t,
+		`{"reply":"Para qual dia e horário você quer a tarefa de Kumon?","actions":[]}`,
+		`{"reply":"Qual horário fica melhor?","actions":[]}`,
+	))
+
+	reply, err := a.Handle(context.Background(), 1, "fazer tarefa kumon hoje")
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if strings.Contains(reply, "horário") {
+		t.Fatalf("bot insistiu no horário: %q", reply)
+	}
+	if !strings.Contains(reply, "Kumon") {
+		t.Fatalf("reply inesperado: %q", reply)
+	}
+
+	tasks, err := st.ListOpenTasks(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("listar: %v", err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("esperava 1 tarefa, veio %d", len(tasks))
+	}
+	if got := tasks[0]; got.Title != "Kumon" || got.DueDate != "2026-12-08" || got.DueTime != "" {
+		t.Fatalf("tarefa inesperada: %+v", got)
+	}
+}
+
+func TestHandleRetriesCreateAfterClarify(t *testing.T) {
+	t.Parallel()
+	a, st, _ := newTestAgent(t, chatServer(t,
+		`{"reply":"Que dia e horário?","actions":[]}`,
+		`{"reply":"Criei a tarefa de Kumon para hoje.","actions":[{"type":"create_task","title":"Fazer tarefa Kumon","due_date":"2026-12-08"}]}`,
+	))
+
+	reply, err := a.Handle(context.Background(), 1, "fazer tarefa kumon hoje")
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if !strings.Contains(reply, "Criei a tarefa de Kumon") {
+		t.Fatalf("reply inesperado: %q", reply)
+	}
+
+	tasks, err := st.ListOpenTasks(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("listar: %v", err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("esperava 1 tarefa, veio %d", len(tasks))
+	}
+	if got := tasks[0]; got.Title != "Fazer tarefa Kumon" || got.DueDate != "2026-12-08" {
+		t.Fatalf("tarefa inesperada: %+v", got)
+	}
+}
+
 func TestHandleRepairsMalformedJSON(t *testing.T) {
 	t.Parallel()
 	a, st, _ := newTestAgent(t, chatServer(t,

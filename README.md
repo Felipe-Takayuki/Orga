@@ -1,6 +1,6 @@
 # Agente de Tarefas
 
-Organizador pessoal de tarefas e metas com **bot no Telegram**, **dashboard web** e **lembretes automáticos**. Um único binário Go, persistência local em SQLite e deploy leve em VPS com Docker Compose + Caddy (HTTPS automático).
+Organizador pessoal de tarefas e metas com **bot no Telegram**, **dashboard web** e **lembretes automáticos**. Um único binário Go, persistência local em SQLite e deploy leve em VPS com Docker Compose (Caddy para HTTPS automático ou túnel reverso).
 
 O agente conversa em português, cria e reorganiza tarefas, registra metas e avisa o que fez. Comandos rápidos não gastam cota de LLM; só o texto livre passa pelo modelo (gratuito, via OpenRouter).
 
@@ -76,7 +76,9 @@ go run ./cmd/agente version
 
 ## Deploy na VPS
 
-1. **DNS**: aponte um subdomínio (ex.: `agente.seudominio.com`) com registro `A` para o IP da VPS. Libere as portas **80** e **443**.
+O dashboard pode ser exposto de duas formas: **Caddy** (HTTPS automático na própria VPS) ou **túnel reverso** (Cloudflare Tunnel, Tailscale Funnel, nginx externo). O Caddy só sobe com `--profile caddy`; sem ele o app publica a porta `${HTTP_PORT}` no host.
+
+1. **DNS** (só no modo Caddy): aponte um subdomínio (ex.: `agente.seudominio.com`) com registro `A` para o IP da VPS. Libere as portas **80** e **443**.
 2. **Projeto**:
    ```bash
    git clone <seu-repo> agente-tarefas
@@ -87,24 +89,36 @@ go run ./cmd/agente version
    ```dotenv
    DASHBOARD_PASSWORD=uma-senha-forte
    SESSION_SECRET=gere-um-segredo-aleatorio-longo
-   DOMAIN=agente.seudominio.com
+   DOMAIN=agente.seudominio.com   # só no modo Caddy
    TELEGRAM_BOT_TOKEN=123456:ABC...
    TELEGRAM_ALLOWED_USER_ID=seu_user_id_numerico
    OPENROUTER_API_KEY=sk-or-...
+   HTTP_PORT=8085                 # só no modo túnel
    ```
    Gere o segredo com `openssl rand -hex 32`. Descubra seu `user_id` falando com o bot e vendo o log, ou use um bot como `@userinfobot`.
 4. **Subir**:
+
+   Com Caddy (HTTPS na VPS):
    ```bash
-   docker compose up -d --build
+   docker compose --profile caddy up -d --build
    docker compose logs -f app
    ```
    O Caddy emite o certificado HTTPS automaticamente. Acesse `https://agente.seudominio.com`.
+
+   Com túnel reverso (o Caddy não sobe; o app publica a porta no host):
+   ```bash
+   docker compose up -d --build
+   docker compose logs -f app
+   # aponte o túnel para http://localhost:8085 (ou o HTTP_PORT escolhido)
+   ```
 
 ### Atualizar
 
 ```bash
 git pull
 docker compose up -d --build
+# no modo Caddy, inclua o perfil:
+docker compose --profile caddy up -d --build
 ```
 
 ### Backup
@@ -126,7 +140,8 @@ docker compose cp app:/data/backups/app-AAAAMMDD-HHMMSS.db ./backup.db
 | --- | --- | --- | --- |
 | `DASHBOARD_PASSWORD` | sim | — | senha do dashboard (≥8 caracteres) |
 | `SESSION_SECRET` | não | derivado | segredo HMAC da sessão (≥16 caracteres) |
-| `DOMAIN` | sim (deploy) | — | subdomínio servido pelo Caddy |
+| `DOMAIN` | sim (Caddy) | — | subdomínio servido pelo Caddy |
+| `HTTP_PORT` | não | `8085` | porta do dashboard publicada no host (modo túnel) |
 | `TELEGRAM_BOT_TOKEN` | não | — | token do BotFather; sem ele o bot não sobe |
 | `TELEGRAM_ALLOWED_USER_ID` | recomendado | `0` | user_id autorizado; `0` aceita qualquer um |
 | `OPENROUTER_API_KEY` | não | — | chave do OpenRouter |
@@ -157,7 +172,7 @@ Datas locais em `YYYY-MM-DD`; timestamps em RFC3339 UTC. SQLite em modo WAL com 
 - dashboard com senha, cookie `HttpOnly` assinado por HMAC e token CSRF em todo POST
 - headers `X-Content-Type-Options`, `Content-Security-Policy`, `Referrer-Policy`
 - container roda como usuário sem privilégios (`uid 10001`), sem CGO
-- TLS terminado no Caddy
+- TLS terminado no Caddy (perfil `caddy`) ou no túnel reverso
 
 ## Limitações
 

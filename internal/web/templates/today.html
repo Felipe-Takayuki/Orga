@@ -1,0 +1,41 @@
+{{define "content"}}
+{{template "stats" .}}
+
+<section class="panel">
+  <h2>Para hoje</h2>
+  {{if .Today}}
+  <ul class="tasks">
+    {{range .Today}}{{template "task-row" (row . $.CSRF false)}}{{end}}
+  </ul>
+  {{else}}
+  {{template "empty" "Nada agendado para hoje. Aproveite ou mande uma tarefa pelo Telegram."}}
+  {{end}}
+</section>
+
+{{if .Overdue}}
+<section class="panel">
+  <h2 class="danger">Atrasadas</h2>
+  <ul class="tasks">
+    {{range .Overdue}}{{template "task-row" (row . $.CSRF true)}}{{end}}
+  </ul>
+</section>
+{{end}}
+
+<section class="panel">
+  <h2>Metas em andamento</h2>
+  {{if .Goals}}
+  <ul class="goals-mini">
+    {{range .Goals}}
+    <li>
+      <span class="goal-title">{{.Title}}</span>
+      <span class="bar"><span style="width:{{pct .}}%"></span></span>
+      <span class="goal-pct">{{pct .}}%</span>
+    </li>
+    {{end}}
+  </ul>
+  <p class="more"><a href="/metas">ver todas as metas</a></p>
+  {{else}}
+  {{template "empty" "Nenhuma meta ativa. Crie uma conversando com o bot."}}
+  {{end}}
+</section>
+{{end}}

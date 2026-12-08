@@ -1,0 +1,32 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Orga</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+</head>
+<body>
+  {{if ne .Nav ""}}
+  <header class="topbar">
+    <a class="brand" href="/hoje">Orga</a>
+    <nav class="nav">
+      <a href="/hoje" class="{{if eq .Nav "today"}}active{{end}}">Hoje</a>
+      <a href="/atrasadas" class="{{if eq .Nav "overdue"}}active{{end}}">Atrasadas</a>
+      <a href="/metas" class="{{if eq .Nav "goals"}}active{{end}}">Metas</a>
+      <a href="/historico" class="{{if eq .Nav "history"}}active{{end}}">Histórico</a>
+    </nav>
+    <form method="post" action="/logout" class="logout">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="link">Sair</button>
+    </form>
+  </header>
+  {{end}}
+  <main class="wrap">
+    <h1>{{.Title}}</h1>
+    {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+    {{template "content" .}}
+  </main>
+</body>
+</html>{{end}}

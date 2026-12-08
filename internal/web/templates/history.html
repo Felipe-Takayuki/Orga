@@ -1,0 +1,25 @@
+{{define "content"}}
+{{template "stats" .}}
+
+<section class="panel">
+  <h2>Concluídas nos últimos 30 dias</h2>
+  {{if .Done}}
+  <ul class="tasks">
+    {{range .Done}}
+    <li class="task">
+      <span class="check done" aria-hidden="true">✓</span>
+      <div class="body">
+        <span class="title is-done">{{.Title}}</span>
+        <span class="meta">
+          {{if .CompletedAt}}<span class="due">concluída em {{timeBR .CompletedAt}}</span>{{end}}
+          {{if .GoalTitle}}<span class="goal">↳ {{.GoalTitle}}</span>{{end}}
+        </span>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  {{template "empty" "Nada concluído nos últimos 30 dias."}}
+  {{end}}
+</section>
+{{end}}

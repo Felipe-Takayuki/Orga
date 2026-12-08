@@ -1,0 +1,24 @@
+# segredos e configuração local
+.env
+
+# dados e backups
+data/
+*.db
+*.db-wal
+*.db-shm
+backups/
+
+# binários
+/bin/
+/agente
+
+# artefatos de build/teste
+*.test
+*.out
+coverage.txt
+
+# editores e sistema
+.DS_Store
+.idea/
+.vscode/
+*.swp

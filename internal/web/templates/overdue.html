@@ -1,0 +1,14 @@
+{{define "content"}}
+{{template "stats" .}}
+
+<section class="panel">
+  <h2 class="danger">Tarefas atrasadas</h2>
+  {{if .Overdue}}
+  <ul class="tasks">
+    {{range .Overdue}}{{template "task-row" (row . $.CSRF true)}}{{end}}
+  </ul>
+  {{else}}
+  {{template "empty" "Nada atrasado. Tudo em dia."}}
+  {{end}}
+</section>
+{{end}}

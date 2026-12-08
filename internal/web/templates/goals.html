@@ -1,0 +1,33 @@
+{{define "content"}}
+{{template "stats" .}}
+
+{{if .Goals}}
+<div class="goal-grid">
+  {{range .Goals}}
+  <section class="panel goal">
+    <header>
+      <h2>{{.Title}}</h2>
+      {{if .TargetDate}}<span class="target">até {{dateBR .TargetDate}}</span>{{end}}
+    </header>
+    {{if .Description}}<p class="desc">{{.Description}}</p>{{end}}
+    <div class="progress">
+      <span class="bar"><span style="width:{{pct .}}%"></span></span>
+      <span class="goal-pct">{{pct .}}% · {{.DoneTasks}}/{{.TotalTasks}} tarefas</span>
+    </div>
+    {{if .Milestones}}
+    <ul class="milestones">
+      {{range .Milestones}}
+      <li class="{{if eq .Status "done"}}done{{end}}">
+        <span class="dot" aria-hidden="true"></span>{{.Title}}
+        {{if .DueDate}}<span class="target">{{dateBR .DueDate}}</span>{{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+  </section>
+  {{end}}
+</div>
+{{else}}
+{{template "empty" "Nenhuma meta ativa ainda. Converse com o bot para definir uma."}}
+{{end}}
+{{end}}

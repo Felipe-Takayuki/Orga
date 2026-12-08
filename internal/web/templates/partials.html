@@ -1,0 +1,45 @@
+{{define "stats"}}
+<section class="stats">
+  <div class="stat"><span class="n">{{.Stats.DueToday}}</span><span class="l">para hoje</span></div>
+  <div class="stat {{if gt .Stats.Overdue 0}}warn{{end}}"><span class="n">{{.Stats.Overdue}}</span><span class="l">atrasadas</span></div>
+  <div class="stat"><span class="n">{{.Stats.DoneToday}}</span><span class="l">feitas hoje</span></div>
+  <div class="stat"><span class="n">{{.Stats.DoneWeek}}</span><span class="l">feitas na semana</span></div>
+  <div class="stat"><span class="n">{{.Stats.ActiveGoals}}</span><span class="l">metas ativas</span></div>
+</section>
+{{end}}
+
+{{define "task-row"}}
+<li class="task" id="task-{{.Task.ID}}">
+  {{if eq .Task.Status "done"}}
+  <span class="check done" aria-hidden="true">✓</span>
+  {{else}}
+  <form method="post" action="/tarefas/{{.Task.ID}}/concluir"
+        hx-post="/tarefas/{{.Task.ID}}/concluir"
+        hx-target="#task-{{.Task.ID}}" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="check" type="submit" title="Concluir tarefa" aria-label="Concluir {{.Task.Title}}">○</button>
+  </form>
+  {{end}}
+  <div class="body">
+    <span class="title {{if eq .Task.Status "done"}}is-done{{end}}">{{.Task.Title}}</span>
+    <span class="meta">
+      {{if .ShowDue}}<span class="due">{{dueLabel .Task.DueDate}}{{if .Task.DueTime}} · {{.Task.DueTime}}{{end}}</span>{{end}}
+      {{if .Task.GoalTitle}}<span class="goal">↳ {{.Task.GoalTitle}}</span>{{end}}
+      {{if eq .Task.Priority.Label "alta"}}<span class="prio">alta</span>{{end}}
+    </span>
+  </div>
+  {{if ne .Task.Status "done"}}
+  <form method="post" action="/tarefas/{{.Task.ID}}/adiar" class="snooze"
+        hx-post="/tarefas/{{.Task.ID}}/adiar"
+        hx-target="#task-{{.Task.ID}}" hx-swap="outerHTML">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="dias" value="1">
+    <button type="submit" title="Adiar 1 dia" aria-label="Adiar {{.Task.Title}} 1 dia">+1d</button>
+  </form>
+  {{end}}
+</li>
+{{end}}
+
+{{define "empty"}}
+<p class="empty">{{.}}</p>
+{{end}}

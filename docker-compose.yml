@@ -3,6 +3,7 @@ services:
     build:
       context: .
     image: agente-tarefas:latest
+    container_name: agente-tarefas
     restart: unless-stopped
     env_file:
       - path: .env
@@ -15,8 +16,8 @@ services:
       TZ: ${TZ:-America/Sao_Paulo}
     volumes:
       - agente-data:/data
-    expose:
-      - "8080"
+    ports:
+      - "${HTTP_PORT:-8085}:8080"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 30s
@@ -30,12 +31,13 @@ services:
         max-file: "3"
 
   caddy:
+    profiles: ["caddy"]
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
       - app
     environment:
-      DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
+      DOMAIN: ${DOMAIN:-localhost}
     ports:
       - "80:80"
       - "443:443"

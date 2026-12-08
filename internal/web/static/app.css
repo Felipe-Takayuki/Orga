@@ -157,16 +157,21 @@ button.check:hover { border-color: var(--ok); color: var(--ok); }
 .task .meta .goal { color: #b9a3ff; }
 .task .meta .prio { color: var(--danger); font-weight: 600; }
 
-button.snooze {
+.snooze button {
   border: 1px solid var(--line);
   background: transparent;
   color: var(--muted);
   border-radius: 999px;
   padding: 3px 9px;
+  font: inherit;
   font-size: 12px;
+  line-height: 1.4;
   cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s, background .15s;
 }
-button.snooze:hover { border-color: var(--accent); color: var(--accent); }
+.snooze button:hover { border-color: var(--accent); color: var(--accent); background: var(--panel-2); }
+.snooze button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .empty { color: var(--muted); margin: 0; font-size: 14px; }
 

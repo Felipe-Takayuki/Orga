@@ -41,6 +41,8 @@ type Config struct {
 
 // Load lê as variáveis de ambiente e valida o essencial.
 func Load() (*Config, error) {
+	loadDotEnv()
+
 	c := &Config{
 		TelegramToken:         env("TELEGRAM_BOT_TOKEN", ""),
 		TelegramAllowedUserID: envInt64("TELEGRAM_ALLOWED_USER_ID", 0),
@@ -88,6 +90,38 @@ func Load() (*Config, error) {
 	}
 
 	return c, nil
+}
+
+// loadDotEnv carrega KEY=VALUE do arquivo .env no diretório atual, sem
+// sobrescrever variáveis já presentes no ambiente. Arquivo ausente é ignorado.
+func loadDotEnv() {
+	raw, err := os.ReadFile(".env")
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		val = strings.TrimSpace(val)
+		if len(val) >= 2 && (val[0] == '"' || val[0] == '\'') && val[len(val)-1] == val[0] {
+			val = val[1 : len(val)-1]
+		}
+		if _, exists := os.LookupEnv(key); exists {
+			continue
+		}
+		_ = os.Setenv(key, val)
+	}
 }
 
 func env(key, def string) string {

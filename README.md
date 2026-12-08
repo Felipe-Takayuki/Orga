@@ -58,6 +58,10 @@ make run          # ou: go run ./cmd/agente serve
 # abra http://localhost:8080
 ```
 
+O binário carrega o `.env` do diretório atual automaticamente (variáveis já
+definidas no ambiente têm prioridade). O `docker-compose` sobrescreve
+`DB_PATH`/`BACKUP_DIR` para os volumes em `/data`.
+
 Sem `TELEGRAM_BOT_TOKEN` o dashboard sobe sozinho (bot e lembretes ficam desligados). Sem `OPENROUTER_API_KEY` o bot responde apenas comandos rápidos.
 
 ### Comandos úteis

@@ -34,7 +34,7 @@
         hx-target="#task-{{.Task.ID}}" hx-swap="outerHTML">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="dias" value="1">
-    <button type="submit" title="Adiar 1 dia" aria-label="Adiar {{.Task.Title}} 1 dia">+1d</button>
+    <button type="submit" class="snooze-btn" title="Adiar 1 dia" aria-label="Adiar {{.Task.Title}} 1 dia">+1d</button>
   </form>
   {{end}}
 </li>

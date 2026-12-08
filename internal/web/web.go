@@ -42,6 +42,8 @@ type Server struct {
 	now     func() time.Time
 	pages   map[string]*template.Template
 	handler http.Handler
+	// assetVersion vai na query string do CSS para invalidar cache após deploy.
+	assetVersion string
 }
 
 // rowData alimenta o partial de uma tarefa.
@@ -106,7 +108,15 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) parseTemplates() error {
+	css, err := fs.ReadFile(assets, "static/app.css")
+	if err != nil {
+		return fmt.Errorf("ler app.css: %w", err)
+	}
+	sum := sha256.Sum256(css)
+	s.assetVersion = hex.EncodeToString(sum[:4])
+
 	funcs := template.FuncMap{
+		"asset":    func(name string) string { return "/static/" + name + "?v=" + s.assetVersion },
 		"dateBR":   domain.DateBR,
 		"dueLabel": func(due string) string { return domain.DueLabel(due, s.now().In(s.loc)) },
 		"pct":      func(g domain.Goal) int { return g.ProgressPercent() },
@@ -149,7 +159,8 @@ func (s *Server) routes() http.Handler {
 	if err != nil {
 		s.log.Error("embutir estáticos", "erro", err)
 	} else {
-		mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(sub)))
+		fsHandler := http.StripPrefix("/static/", http.FileServerFS(sub))
+		mux.Handle("GET /static/", cacheStatic(fsHandler))
 	}
 
 	mux.HandleFunc("GET /login", s.handleLoginPage)
@@ -170,6 +181,15 @@ func (s *Server) routes() http.Handler {
 	})
 
 	return s.securityHeaders(s.auth(mux))
+}
+
+// cacheStatic marca os estáticos como imutáveis: a URL carrega a versão
+// (?v=hash), então um deploy novo força o navegador a baixar o arquivo novo.
+func cacheStatic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {

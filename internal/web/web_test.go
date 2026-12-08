@@ -242,6 +242,38 @@ func TestSnoozeMovesTaskForward(t *testing.T) {
 	}
 }
 
+func TestSnoozeButtonIsStyledAndCacheBusted(t *testing.T) {
+	s, st := newTestServer(t)
+	ctx := context.Background()
+	if _, err := st.CreateTask(ctx, domain.Task{Title: "revisar texto", DueDate: "2026-12-08"}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, c := doLogin(t, s, testPassword)
+	page := authedGet(t, s, c, "/hoje").Body.String()
+	if !strings.Contains(page, `class="snooze-btn"`) {
+		t.Errorf("botão +1d sem a classe snooze-btn:\n%s", truncate(page, 600))
+	}
+	want := "app.css?v=" + s.assetVersion
+	if !strings.Contains(page, want) {
+		t.Errorf("link do CSS sem versão %q:\n%s", want, truncate(page, 600))
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/static/app.css?v="+s.assetVersion, nil)
+	req.AddCookie(c)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET app.css: status = %d, quer 200", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("Cache-Control = %q, quer immutable", cc)
+	}
+	if css := rec.Body.String(); !strings.Contains(css, "button.snooze-btn") {
+		t.Error("app.css não estiliza button.snooze-btn")
+	}
+}
+
 func TestGoalsPageRendersProgress(t *testing.T) {
 	s, st := newTestServer(t)
 	ctx := context.Background()

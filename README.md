@@ -1,181 +1,214 @@
+<div align="center">
+
+<img src="internal/web/static/favicon.svg" width="76" height="76" alt="Orga" />
+
 # Orga
 
-Organizador pessoal de tarefas e metas com **bot no Telegram**, **dashboard web** e **lembretes automáticos**. Um único binário Go, persistência local em SQLite e deploy leve em VPS com Docker Compose (Caddy para HTTPS automático ou túnel reverso).
+**Seu organizador pessoal de tarefas e metas — privado, leve e 100% self-hosted.**
 
-O agente conversa em português, cria e reorganiza tarefas, registra metas e avisa o que fez. Comandos rápidos não gastam cota de LLM; só o texto livre passa pelo modelo (gratuito, via OpenRouter).
+Converse em português pelo **chat web** ou pelo **Telegram**, acompanhe metas no **dashboard** e receba **lembretes automáticos** sem depender de nuvem proprietária.
 
-## O que ele faz
+[![Go](https://img.shields.io/badge/Go-1.27+-1C1A17?style=flat-square&logo=go&logoColor=DF9F4F)](https://go.dev/)
+[![SQLite](https://img.shields.io/badge/SQLite-WAL_Zero--CGO-1C1A17?style=flat-square&logo=sqlite&logoColor=DF9F4F)](https://sqlite.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-1C1A17?style=flat-square&logo=docker&logoColor=DF9F4F)](./docker-compose.yml)
+[![Self-Hosted](https://img.shields.io/badge/Self--Hosted-Single_Binary-B96B23?style=flat-square)](#deploy-em-vps-docker)
+[![License: MIT](https://img.shields.io/badge/Licen%C3%A7a-MIT-B96B23?style=flat-square)](./LICENSE)
 
-- **Telegram**
-  - `/hoje` — tarefas de hoje (com botões para concluir/adiar)
-  - `/metas` — metas ativas e progresso
-  - `/nova <título>` — cria tarefa (`@2026-12-20`, `!alta` opcionais)
-  - `/concluir <id>` — marca tarefa como feita
-  - `/ajuda` — resumo dos comandos
-  - texto livre → o agente entende e executa (`create_task`, `update_task`, `complete_task`, `reschedule_task`, `create_goal`, `add_milestone`, `plan_day`, `query_tasks`)
-- **Rotinas automáticas (sem LLM)**
-  - 07:30 — plano do dia
-  - 20:30 — check-in da noite
-  - domingo 18:00 — revisão semanal
-  - a cada minuto — lembretes por horário (`remind_at`)
-- **Dashboard** (`https://seu-subdominio`)
-  - login por senha, sessão em cookie assinado + CSRF
-  - views **Hoje**, **Atrasadas**, **Metas**, **Histórico**
-  - concluir/adiar linha via HTMX
-  - `/healthz` para healthcheck
+[Recursos](#recursos) · [Início Rápido](#início-rápido) · [Deploy em VPS](#deploy-em-vps-docker) · [Arquitetura](#arquitetura) · [Configuração](#variáveis-de-ambiente)
+
+</div>
+
+---
+
+## Por que o Orga?
+
+A maioria dos organizadores exige assinaturas, envia sua rotina para servidores de terceiros ou depende de pilhas pesadas para rodar. O **Orga** cabe em **um único binário Go com SQLite embutido** e roda em qualquer VPS pequena ou máquina pessoal:
+
+- **Linguagem natural de verdade** — diga *"marca dentista amanhã às 15h"* ou *"cria 3 treinos físicos na semana"* e o agente organiza, agenda e confirma em português.
+- **Economia de cota de IA** — comandos rápidos (`/hoje`, `/metas`, `/nova`, `/concluir`) e rotinas agendadas funcionam **sem gastar tokens de LLM**. Apenas texto livre passa pelo OpenRouter (com descoberta automática de modelos gratuitos e fallback entre modelos).
+- **Seus dados ficam com você** — banco SQLite em arquivo único (`WAL`), backups em um comando e container rodando sem privilégios (`uid 10001`).
+
+---
+
+## Recursos
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>💬 Conversa Web & Dashboard</h3>
+      <ul>
+        <li><strong>Aba Conversa</strong> (<code>/conversa</code>): chat em tempo real com streaming SSE de progresso, comandos rápidos, sugestões iniciais e cards interativos das tarefas citadas.</li>
+        <li><strong>Visões dedicadas</strong>: <strong>Hoje</strong> (<code>/hoje</code>), <strong>Atrasadas</strong> (<code>/atrasadas</code>), <strong>Metas</strong> (<code>/metas</code>) e <strong>Histórico</strong> (<code>/historico</code>).</li>
+        <li><strong>Ações instantâneas</strong>: conclua ou adie tarefas em +1 dia com HTMX sem recarregar a página.</li>
+        <li><strong>Tema claro &amp; escuro</strong>: alternância imediata com preferência persistida.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🤖 Telegram & Rotinas Automáticas</h3>
+      <ul>
+        <li><strong>Comandos rápidos (sem LLM)</strong>: <code>/hoje</code> (com botões inline para concluir/adiar), <code>/metas</code>, <code>/nova &lt;título&gt;</code> (<code>@AAAA-MM-DD</code>, <code>!alta</code>), <code>/concluir &lt;id&gt;</code> e <code>/ajuda</code>.</li>
+        <li><strong>Texto livre com ações</strong>: <code>create_task</code>, <code>update_task</code>, <code>complete_task</code>, <code>reschedule_task</code>, <code>create_goal</code>, <code>add_milestone</code>, <code>plan_day</code> e <code>query_tasks</code>.</li>
+        <li><strong>Agenda automática (sem LLM)</strong>: plano do dia às <code>07:30</code>, check-in da noite às <code>20:30</code>, revisão semanal aos domingos às <code>18:00</code> e lembretes por horário (<code>remind_at</code>) a cada minuto.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Início Rápido
+
+### Rodando local (Go 1.27+)
+
+```bash
+git clone https://github.com/Felipe-Takayuki/Orga.git
+cd Orga
+cp .env.example .env
+```
+
+Edite o `.env` com sua senha e chaves (para rodar em `http://localhost:8080`, defina `COOKIE_SECURE=false`):
+
+```bash
+make run          # ou: go run ./cmd/agente serve
+```
+
+Acesse **`http://localhost:8080`** e entre com a senha configurada em `DASHBOARD_PASSWORD`.
+
+> **Modo mínimo:** sem `TELEGRAM_BOT_TOKEN`, o dashboard e o chat web sobem normalmente. Sem `OPENROUTER_API_KEY`, o bot continua respondendo aos comandos rápidos (`/hoje`, `/metas`, `/nova`, `/concluir`).
+
+### Comandos de desenvolvimento
+
+```bash
+make check                       # formatação (gofmt) + go vet + testes
+go test ./...                    # suíte completa de testes
+go run ./cmd/agente migrate      # aplica migrations do SQLite
+go run ./cmd/agente backup       # gera snapshot consistente em BACKUP_DIR
+go run ./cmd/agente version      # exibe versão do binário
+```
+
+---
+
+## Deploy em VPS (Docker)
+
+O `docker-compose.yml` suporta dois modos de exposição HTTPS:
+
+- **Túnel reverso (padrão)** — Cloudflare Tunnel, Tailscale Funnel ou nginx externo apontando para `http://localhost:${HTTP_PORT:-8085}`.
+- **Caddy integrado (`--profile caddy`)** — sobe o Caddy na porta `80`/`443` com certificado HTTPS automático para `DOMAIN`.
+
+### 1. Preparar o ambiente
+
+```bash
+git clone https://github.com/Felipe-Takayuki/Orga.git
+cd Orga
+cp .env.example .env
+```
+
+Preencha o mínimo no `.env`:
+
+```dotenv
+DASHBOARD_PASSWORD=uma-senha-forte
+SESSION_SECRET=gere-com-openssl-rand-hex-32
+DOMAIN=orga.seudominio.com        # apenas se usar --profile caddy
+HTTP_PORT=8085                    # apenas no modo túnel reverso
+TELEGRAM_BOT_TOKEN=123456:ABC...
+TELEGRAM_ALLOWED_USER_ID=seu_user_id_numerico
+OPENROUTER_API_KEY=sk-or-...
+```
+
+> Gere `SESSION_SECRET` com `openssl rand -hex 32`. Para descobrir seu `TELEGRAM_ALLOWED_USER_ID`, envie uma mensagem ao bot e confira os logs ou use `@userinfobot`.
+
+### 2. Subir o serviço
+
+```bash
+# Modo túnel reverso (publica HTTP_PORT no host)
+docker compose up -d --build
+
+# Ou modo Caddy com HTTPS automático na VPS
+docker compose --profile caddy up -d --build
+
+docker compose logs -f app
+```
+
+### Atualizar e fazer backup
+
+```bash
+# Atualizar versão
+git pull
+docker compose up -d --build
+
+# Gerar backup dentro do volume /data/backups
+docker compose exec app /app/agente backup
+
+# Copiar backup do volume para o host
+docker compose cp app:/data/backups/app-AAAAMMDD-HHMMSS.db ./backup.db
+```
+
+---
 
 ## Arquitetura
 
-```
-cmd/agente/main.go        subcomandos: serve | migrate | backup
+Três goroutines compartilham o mesmo `*sql.DB` em SQLite/WAL: o long polling do Telegram, o servidor HTTP do dashboard e o scheduler de rotinas/lembretes.
+
+```text
+cmd/agente/main.go            entrypoint CLI (serve | migrate | backup | version)
+deploy/Caddyfile              proxy reverso com TLS automático (perfil caddy)
 internal/
-  config/                 variáveis de ambiente + validação
-  domain/                 tipos, datas, helpers pt-BR
-  store/                  SQLite (modernc, WAL) + migrations embutidas
-  agent/                  cliente OpenRouter + parsing de JSON + ações
-  telegram/               bot, comandos, botões, notificador
-  planner/                templates das mensagens agendadas
-  scheduler/              cron + lembretes por ticker
-  web/                    dashboard (net/http + html/template + HTMX)
+  config/                     carregamento de .env, variáveis e validação
+  domain/                     entidades, prioridades, datas relativas pt-BR
+  store/                      SQLite (modernc, WAL, 1 writer) + migrations SQL
+  agent/                      cliente OpenRouter, parser resiliente e executor de ações
+  telegram/                   bot, comandos, botões inline e notificador
+  planner/                    gerador de plano do dia, check-in e revisão semanal
+  scheduler/                  cron diário/semanal + ticker de lembretes por minuto
+  web/                        dashboard + chat SSE (net/http, html/template, HTMX)
 ```
 
-Três goroutines compartilham um `*sql.DB` em SQLite/WAL: long polling do Telegram, servidor HTTP e scheduler.
-
-## Requisitos
-
-- Go 1.27+ (só para rodar local/testes)
-- Docker + Docker Compose (produção)
-- Token do bot (`@BotFather`) e API key do OpenRouter
-
-## Rodando local
-
-```bash
-cp .env.example .env
-# edite .env: DASHBOARD_PASSWORD, TELEGRAM_BOT_TOKEN, OPENROUTER_API_KEY
-# para http://localhost:8080 use COOKIE_SECURE=false
-
-make run          # ou: go run ./cmd/agente serve
-# abra http://localhost:8080
-```
-
-O binário carrega o `.env` do diretório atual automaticamente (variáveis já
-definidas no ambiente têm prioridade). O `docker-compose` sobrescreve
-`DB_PATH`/`BACKUP_DIR` para os volumes em `/data`.
-
-Sem `TELEGRAM_BOT_TOKEN` o dashboard sobe sozinho (bot e lembretes ficam desligados). Sem `OPENROUTER_API_KEY` o bot responde apenas comandos rápidos.
-
-### Comandos úteis
-
-```bash
-go test ./...                    # suíte completa
-make check                       # gofmt + vet + test
-go run ./cmd/agente migrate      # aplica migrations
-go run ./cmd/agente backup       # backup em BACKUP_DIR
-go run ./cmd/agente version
-```
-
-## Deploy na VPS
-
-O dashboard pode ser exposto de duas formas: **Caddy** (HTTPS automático na própria VPS) ou **túnel reverso** (Cloudflare Tunnel, Tailscale Funnel, nginx externo). O Caddy só sobe com `--profile caddy`; sem ele o app publica a porta `${HTTP_PORT}` no host.
-
-1. **DNS** (só no modo Caddy): aponte um subdomínio (ex.: `agente.seudominio.com`) com registro `A` para o IP da VPS. Libere as portas **80** e **443**.
-2. **Projeto**:
-   ```bash
-   git clone https://github.com/Felipe-Takayuki/Orga.git
-   cd Orga
-   cp .env.example .env
-   ```
-3. **`.env`** (mínimo):
-   ```dotenv
-   DASHBOARD_PASSWORD=uma-senha-forte
-   SESSION_SECRET=gere-um-segredo-aleatorio-longo
-   DOMAIN=agente.seudominio.com   # só no modo Caddy
-   TELEGRAM_BOT_TOKEN=123456:ABC...
-   TELEGRAM_ALLOWED_USER_ID=seu_user_id_numerico
-   OPENROUTER_API_KEY=sk-or-...
-   HTTP_PORT=8085                 # só no modo túnel
-   ```
-   Gere o segredo com `openssl rand -hex 32`. Descubra seu `user_id` falando com o bot e vendo o log, ou use um bot como `@userinfobot`.
-4. **Subir**:
-
-   Com Caddy (HTTPS na VPS):
-   ```bash
-   docker compose --profile caddy up -d --build
-   docker compose logs -f app
-   ```
-   O Caddy emite o certificado HTTPS automaticamente. Acesse `https://agente.seudominio.com`.
-
-   Com túnel reverso (o Caddy não sobe; o app publica a porta no host):
-   ```bash
-   docker compose up -d --build
-   docker compose logs -f app
-   # aponte o túnel para http://localhost:8085 (ou o HTTP_PORT escolhido)
-   ```
-
-### Atualizar
-
-```bash
-git pull
-docker compose up -d --build
-# no modo Caddy, inclua o perfil:
-docker compose --profile caddy up -d --build
-```
-
-### Backup
-
-```bash
-docker compose exec app /app/agente backup
-# arquivos em volume /data/backups (host: volume agente-data)
-```
-
-Para copiar um backup do volume para o host:
-
-```bash
-docker compose cp app:/data/backups/app-AAAAMMDD-HHMMSS.db ./backup.db
-```
+---
 
 ## Variáveis de ambiente
 
 | Variável | Obrigatória | Padrão | Descrição |
 | --- | --- | --- | --- |
-| `DASHBOARD_PASSWORD` | sim | — | senha do dashboard (≥8 caracteres) |
-| `SESSION_SECRET` | não | derivado | segredo HMAC da sessão (≥16 caracteres) |
-| `DOMAIN` | sim (Caddy) | — | subdomínio servido pelo Caddy |
-| `HTTP_PORT` | não | `8085` | porta do dashboard publicada no host (modo túnel) |
-| `TELEGRAM_BOT_TOKEN` | não | — | token do BotFather; sem ele o bot não sobe |
-| `TELEGRAM_ALLOWED_USER_ID` | recomendado | `0` | user_id autorizado; `0` aceita qualquer um |
-| `OPENROUTER_API_KEY` | não | — | chave do OpenRouter |
-| `OPENROUTER_MODELS` | não | descoberta | lista fixa `a/b,c/d`; vazio descobre modelos grátis |
-| `OPENROUTER_BASE_URL` | não | `https://openrouter.ai/api/v1` | endpoint compatível |
-| `TZ` | não | `America/Sao_Paulo` | fuso das rotinas e datas |
-| `DB_PATH` | não | `data/app.db` | caminho do SQLite (container: `/data/app.db`) |
-| `BACKUP_DIR` | não | `data/backups` | destino dos backups |
-| `LISTEN_ADDR` | não | `:8080` | endereço do dashboard |
-| `COOKIE_SECURE` | não | `true` | exige HTTPS no cookie; use `false` só em local |
-| `LOG_LEVEL` | não | `info` | `debug`/`info`/`warn`/`error` |
+| `DASHBOARD_PASSWORD` | sim | — | Senha de acesso ao dashboard (≥ 8 caracteres) |
+| `SESSION_SECRET` | não | derivado | Segredo HMAC-SHA256 da sessão (≥ 16 caracteres) |
+| `DOMAIN` | sim (Caddy) | — | Subdomínio servido pelo Caddy no perfil `caddy` |
+| `HTTP_PORT` | não | `8085` | Porta publicada no host no modo túnel reverso |
+| `TELEGRAM_BOT_TOKEN` | não | — | Token do `@BotFather`; vazio desliga o bot |
+| `TELEGRAM_ALLOWED_USER_ID` | recomendado | `0` | ID numérico autorizado no Telegram (`0` aceita qualquer usuário) |
+| `OPENROUTER_API_KEY` | não | — | Chave da API do OpenRouter |
+| `OPENROUTER_MODELS` | não | descoberta | Lista separada por vírgula; vazio descobre modelos gratuitos |
+| `OPENROUTER_BASE_URL` | não | `https://openrouter.ai/api/v1` | Endpoint compatível com OpenAI Chat Completions |
+| `TZ` | não | `America/Sao_Paulo` | Fuso horário das rotinas e resolução de datas |
+| `DB_PATH` | não | `data/app.db` | Caminho do SQLite (no container: `/data/app.db`) |
+| `BACKUP_DIR` | não | `data/backups` | Diretório de destino dos snapshots |
+| `LISTEN_ADDR` | não | `:8080` | Endereço HTTP interno da aplicação |
+| `COOKIE_SECURE` | não | `true` | Exige HTTPS no cookie de sessão (`false` apenas em HTTP local) |
+| `LOG_LEVEL` | não | `info` | Nível de log (`debug`, `info`, `warn`, `error`) |
 
-Segredos ficam **apenas** no `.env` (ignorado pelo git).
+Segredos ficam **apenas** no `.env` (ignorado pelo `.gitignore` e `.dockerignore`).
 
-## Modelo de dados
+---
 
-- `goals` — metas (`target_date`, `status`)
-- `milestones` — marcos de cada meta
-- `tasks` — tarefas (`due_date`, `remind_at`, `priority`, `status`, `goal_id`)
-- `messages` — histórico da conversa (contexto do LLM)
-- `schema_migrations` — controle de migrations
+## Modelo de dados & Segurança
 
-Datas locais em `YYYY-MM-DD`; timestamps em RFC3339 UTC. SQLite em modo WAL com uma única conexão de escrita.
+**Tabelas SQLite (`migrations/0001_init.sql`):** `goals`, `milestones`, `tasks`, `messages` e `schema_migrations`. Datas locais seguem `YYYY-MM-DD` e timestamps são persistidos em RFC3339 UTC.
 
-## Segurança
+**Camadas de proteção:**
+- Allowlist por `TELEGRAM_ALLOWED_USER_ID` em comandos, mensagens e callbacks.
+- Sessão web por senha, cookie `HttpOnly` assinado com HMAC e validação de token CSRF em todo `POST`.
+- Cabeçalhos `X-Content-Type-Options`, `Content-Security-Policy` e `Referrer-Policy`.
+- Imagem Docker multi-stage sem CGO rodando como usuário não privilegiado (`uid 10001`), com healthcheck em `/healthz`.
 
-- allowlist por `TELEGRAM_ALLOWED_USER_ID`
-- dashboard com senha, cookie `HttpOnly` assinado por HMAC e token CSRF em todo POST
-- headers `X-Content-Type-Options`, `Content-Security-Policy`, `Referrer-Policy`
-- container roda como usuário sem privilégios (`uid 10001`), sem CGO
-- TLS terminado no Caddy (perfil `caddy`) ou no túnel reverso
+---
 
-## Limitações
+## Limitações conhecidas
 
-- um único usuário (pessoal), sem multiusuário
-- sem integrações externas (calendário, e-mail etc.)
-- o modelo gratuito do OpenRouter pode variar em disponibilidade/latência; há fallback entre modelos e mensagem amigável em falha
+- Projetado para uso pessoal (usuário único), sem multi-tenancy.
+- Sem sincronização externa nativa com Google Calendar, e-mail ou CalDAV.
+- Modelos gratuitos do OpenRouter podem variar em disponibilidade e latência; o cliente rotaciona fallbacks automaticamente e garante respostas sempre em linguagem natural.
+
+---
+
+<div align="center">
+  Distribuído sob a <a href="./LICENSE">Licença MIT</a>.
+</div>

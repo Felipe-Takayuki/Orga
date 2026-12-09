@@ -178,13 +178,14 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	webSrv.SetAgent(ag)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           webSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      120 * time.Second,
 		IdleTimeout:       90 * time.Second,
 	}
 

@@ -131,25 +131,111 @@ func parseResponse(raw string) (Response, error) {
 	return r, nil
 }
 
-// sanitizeReply limpa sobras de JSON/markdown e limita o tamanho.
+// sanitizeReply limpa sobras de JSON/markdown e garante resposta em linguagem
+// natural, nunca expondo JSON bruto ou truncado ao usuário.
 func sanitizeReply(s string) string {
-	s = strings.TrimSpace(s)
-	// Se ainda for um objeto JSON, prefere o campo reply a despejar o JSON.
-	if strings.HasPrefix(s, "{") || strings.HasPrefix(s, "```") {
-		if r, err := parseResponse(s); err == nil && r.Reply != "" {
+	for i := 0; i < 3; i++ {
+		s = stripCodeFence(strings.TrimSpace(strings.TrimPrefix(s, "\ufeff")))
+		if s == "" {
+			return ""
+		}
+
+		if r, err := parseResponse(s); err == nil {
+			if len(r.Actions) > 0 || r.Reply == "" {
+				return ""
+			}
 			s = r.Reply
+			continue
 		}
-	}
-	if strings.HasPrefix(s, "```") {
-		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
-			s = s[nl+1:]
+
+		if looksLikeJSONPayload(s) {
+			if safe := extractSafeChatReply(s); safe != "" {
+				s = safe
+				continue
+			}
+			return ""
 		}
-		s = strings.TrimSuffix(strings.TrimSpace(s), "```")
-		s = strings.TrimSpace(s)
+		break
 	}
+
 	if len([]rune(s)) > 1200 {
 		r := []rune(s)
 		s = string(r[:1200]) + "…"
 	}
 	return s
+}
+
+func stripCodeFence(s string) string {
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+		s = s[nl+1:]
+	} else {
+		return ""
+	}
+	s = strings.TrimSuffix(strings.TrimSpace(s), "```")
+	return strings.TrimSpace(s)
+}
+
+func looksLikeJSONPayload(s string) bool {
+	if strings.HasPrefix(s, "{") {
+		return true
+	}
+	if strings.HasPrefix(s, "[") {
+		rest := strings.TrimSpace(s[1:])
+		if rest == "" || strings.HasPrefix(rest, "{") || strings.HasPrefix(rest, `"`) || strings.HasPrefix(rest, "]") {
+			return true
+		}
+	}
+	return findJSONKeyValue(s, "reply") >= 0 ||
+		findJSONKeyValue(s, "actions") >= 0 ||
+		findJSONKeyValue(s, "type") >= 0
+}
+
+// extractSafeChatReply só resgata o campo "reply" de um JSON quebrado quando
+// fica claro que "actions" está vazio (sem mutações pendentes ou descartadas).
+func extractSafeChatReply(s string) string {
+	actionsIdx := findJSONKeyValue(s, "actions")
+	if actionsIdx < 0 {
+		return ""
+	}
+	restActions := strings.TrimSpace(s[actionsIdx:])
+	if !strings.HasPrefix(restActions, "[") {
+		return ""
+	}
+	afterBracket := strings.TrimSpace(restActions[1:])
+	if afterBracket != "" && !strings.HasPrefix(afterBracket, "]") {
+		return ""
+	}
+
+	replyIdx := findJSONKeyValue(s, "reply")
+	if replyIdx < 0 {
+		return ""
+	}
+	var reply string
+	if err := json.NewDecoder(strings.NewReader(s[replyIdx:])).Decode(&reply); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(reply)
+}
+
+// findJSONKeyValue localiza `"key":` e retorna o índice do início do valor.
+func findJSONKeyValue(s, key string) int {
+	token := `"` + key + `"`
+	offset := 0
+	for {
+		idx := strings.Index(s[offset:], token)
+		if idx < 0 {
+			return -1
+		}
+		after := offset + idx + len(token)
+		trimmed := strings.TrimLeft(s[after:], " \t\r\n")
+		if strings.HasPrefix(trimmed, ":") {
+			colonPos := len(s) - len(trimmed) + 1
+			val := strings.TrimLeft(s[colonPos:], " \t\r\n")
+			return len(s) - len(val)
+		}
+		offset = after
+	}
 }

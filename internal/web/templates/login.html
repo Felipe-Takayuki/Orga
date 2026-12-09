@@ -1,9 +1,18 @@
 {{define "content"}}
-<section class="panel login">
-  <form method="post" action="/login">
-    <label for="senha">Senha do dashboard</label>
-    <input id="senha" name="senha" type="password" autocomplete="current-password" autofocus required>
-    <button type="submit" class="primary">Entrar</button>
-  </form>
-</section>
+<div class="login-shell">
+  <div class="login-theme">{{template "theme-toggle" .}}</div>
+  <section class="panel login">
+    <div class="login-head">
+      {{template "orga-mark" "lg"}}
+      <h1 class="login-brand">Orga</h1>
+      <p class="login-sub">Seu ritmo diário de tarefas e metas.</p>
+    </div>
+    {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+    <form method="post" action="/login">
+      <label for="senha">Senha do dashboard</label>
+      <input id="senha" name="senha" type="password" autocomplete="current-password" autofocus required>
+      <button type="submit" class="primary">Entrar</button>
+    </form>
+  </section>
+</div>
 {{end}}

@@ -45,6 +45,15 @@ func (s *Store) RecentMessages(ctx context.Context, chatID int64, limit int) ([]
 	return out, rows.Err()
 }
 
+// ClearMessages apaga apenas o histórico de conversa do chatID informado.
+func (s *Store) ClearMessages(ctx context.Context, chatID int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM messages WHERE chat_id = ?`, chatID)
+	if err != nil {
+		return fmt.Errorf("limpar mensagens: %w", err)
+	}
+	return nil
+}
+
 // Message é uma linha do histórico de conversa.
 type Message struct {
 	Role      string

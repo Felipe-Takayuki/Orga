@@ -390,3 +390,139 @@ func TestSanitizeReply(t *testing.T) {
 		t.Fatalf("não limitou o tamanho: %d", n)
 	}
 }
+
+func TestHandleWithProgressEmitsStages(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newTestAgent(t, chatServer(t,
+		`{"reply":"Anotei!","actions":[{"type":"create_task","title":"Comprar café"}]}`,
+	))
+
+	var stages []string
+	reply, err := a.HandleWithProgress(context.Background(), -1, "anota comprar café", func(stage, label string) {
+		if label == "" {
+			t.Errorf("label vazio no estágio %q", stage)
+		}
+		stages = append(stages, stage)
+	})
+	if err != nil {
+		t.Fatalf("HandleWithProgress: %v", err)
+	}
+	if !strings.Contains(reply, "Comprar café") {
+		t.Fatalf("resposta inesperada: %q", reply)
+	}
+	got := strings.Join(stages, ",")
+	if got != "reading,thinking,acting" {
+		t.Fatalf("estágios = %q, queria %q", got, "reading,thinking,acting")
+	}
+}
+
+func TestSanitizeReplyNeverLeaksJSON(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "json truncado com acoes do usuario",
+			in:   `{"reply": "Criei 3 treinos físicos para a semana: hoje, sexta e segunda. Junto com os treinos de Taiko, você tem uma boa frequência.", "actions": [{"type": "create_task", "title": "Treino físico", "due_date": "2026-12-08", "priority": "média"}, {"type": "create_task", "title": "Treino físico", "due_date": "2026-12-11", `,
+			want: "",
+		},
+		{
+			name: "json truncado sem acoes resgata reply natural",
+			in:   `{"reply": "Oi! Tudo certo por aqui, vamos organizar sua semana.", "actions": [`,
+			want: "Oi! Tudo certo por aqui, vamos organizar sua semana.",
+		},
+		{
+			name: "cerca markdown nao fechada com json truncado",
+			in:   "```json\n{\"reply\":\"Oi\",\"actions\":[{\"type\":\"create_task\"",
+			want: "",
+		},
+		{
+			name: "texto antes de json quebrado com acoes",
+			in:   `Claro! {"reply": "Feito", "actions": [{"type": "create_task"`,
+			want: "",
+		},
+		{
+			name: "linguagem natural pura",
+			in:   "Oi! Como posso ajudar com suas tarefas hoje?",
+			want: "Oi! Como posso ajudar com suas tarefas hoje?",
+		},
+		{
+			name: "linguagem natural com colchetes",
+			in:   "[1/3] Treino físico anotado para hoje!",
+			want: "[1/3] Treino físico anotado para hoje!",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := sanitizeReply(tc.in)
+			if got != tc.want {
+				t.Fatalf("sanitizeReply() = %q, queria %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHandleTruncatedJSONReturnsNaturalLanguage(t *testing.T) {
+	t.Parallel()
+	truncated := `{"reply": "Criei 3 treinos físicos para a semana: hoje, sexta e segunda.", "actions": [{"type": "create_task", "title": "Treino físico", "due_date": "2026-12-08", "priority": "média"}, {"type": "create_task", "title": "Treino físico", "due_date": "2026-12-11", `
+	a, st, _ := newTestAgent(t, chatServer(t, truncated, truncated))
+
+	reply, err := a.Handle(context.Background(), 1, "marca 3 treinos físicos na semana")
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if strings.Contains(reply, "{") || strings.Contains(reply, `"reply"`) || strings.Contains(reply, `"actions"`) {
+		t.Fatalf("vazou JSON na resposta ao usuário: %q", reply)
+	}
+	if !strings.Contains(reply, "⚠️") {
+		t.Fatalf("esperava aviso amigável em linguagem natural, veio: %q", reply)
+	}
+
+	tasks, err := st.ListOpenTasks(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("listar: %v", err)
+	}
+	if len(tasks) != 0 {
+		t.Fatalf("não deveria criar tarefas parciais de JSON truncado, criou %d", len(tasks))
+	}
+
+	msgs, err := st.RecentMessages(context.Background(), 1, 10)
+	if err != nil {
+		t.Fatalf("mensagens: %v", err)
+	}
+	if len(msgs) != 2 || strings.Contains(msgs[1].Content, `"reply"`) {
+		t.Fatalf("histórico salvou JSON bruto: %+v", msgs)
+	}
+}
+
+func TestHandlePlainTextFallbackReturnsNaturalLanguage(t *testing.T) {
+	t.Parallel()
+	plain := "Tudo ótimo! Se quiser, posso te ajudar a organizar seus treinos da semana."
+	a, _, _ := newTestAgent(t, chatServer(t, plain, plain))
+
+	reply, err := a.Handle(context.Background(), 1, "oi, tudo bem?")
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if reply != plain {
+		t.Fatalf("reply = %q, queria %q", reply, plain)
+	}
+}
+
+func TestBuildContextSkipsBrokenJSONInHistory(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newTestAgent(t, chatServer(t))
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	history := []store.Message{
+		{Role: "user", Content: "oi"},
+		{Role: "assistant", Content: `{"reply": "Criei 3 treinos", "actions": [{"type": "create_task"`},
+	}
+
+	ctxText := a.buildContext(context.Background(), now, history, "continuando")
+	if strings.Contains(ctxText, `"actions"`) || strings.Contains(ctxText, `"reply"`) {
+		t.Fatalf("buildContext vazou JSON quebrado do histórico: %s", ctxText)
+	}
+}

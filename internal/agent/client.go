@@ -92,7 +92,7 @@ func (c *Client) complete(ctx context.Context, model string, messages []ChatMess
 		Messages: messages,
 		// Baixa temperatura: o formato JSON importa mais que criatividade.
 		Temperature: 0.2,
-		MaxTokens:   900,
+		MaxTokens:   2500,
 	})
 	if err != nil {
 		return "", err

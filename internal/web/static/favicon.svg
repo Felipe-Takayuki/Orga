@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .bg { fill: #F6F3EC; }
+    .ring { stroke: #1C1A17; }
+    .spark { fill: #B96B23; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #141411; }
+      .ring { stroke: #F2EFE9; }
+      .spark { fill: #DF9F4F; }
+    }
+  </style>
+  <rect class="bg" width="32" height="32" rx="8"/>
+  <path class="ring" d="M23.6 12.2A9 9 0 1 1 19.8 8.4" fill="none" stroke-width="2.4" stroke-linecap="round"/>
+  <path class="spark" d="M23.5 6.3 L25.7 8.5 L23.5 10.7 L21.3 8.5 Z"/>
+</svg>

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"agente-tarefas/internal/agent"
 	"agente-tarefas/internal/config"
 	"agente-tarefas/internal/domain"
 	"agente-tarefas/internal/store"
@@ -137,7 +139,7 @@ func TestLoginRedirectsAndServesToday(t *testing.T) {
 
 func TestProtectedPagesRedirectToLogin(t *testing.T) {
 	s, _ := newTestServer(t)
-	for _, path := range []string{"/hoje", "/atrasadas", "/metas", "/historico", "/"} {
+	for _, path := range []string{"/hoje", "/conversa", "/atrasadas", "/metas", "/historico", "/"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, req)
@@ -295,10 +297,88 @@ func TestGoalsPageRendersProgress(t *testing.T) {
 		t.Fatalf("status /metas = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"lançar MVP", "100%", "1/1 tarefas"} {
+	for _, want := range []string{"lançar MVP", "100%", "1/1 tarefas", `<span class="n">1</span><span class="l">metas ativas</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("página de metas sem %q:\n%s", want, truncate(body, 600))
 		}
+	}
+}
+
+func TestBrandAssetsAndThemeScriptAreServed(t *testing.T) {
+	s, _ := newTestServer(t)
+
+	// Página de login (pública) deve trazer a logo, alternador de tema e estáticos versionados.
+	loginReq := httptest.NewRequest(http.MethodGet, "/login", nil)
+	loginRec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("GET /login = %d, quer 200", loginRec.Code)
+	}
+	loginBody := loginRec.Body.String()
+	for _, want := range []string{
+		"brand-mark--lg",
+		"data-theme-toggle",
+		"favicon.svg?v=" + s.assetVersion,
+		"theme.js?v=" + s.assetVersion,
+		"app.css?v=" + s.assetVersion,
+	} {
+		if !strings.Contains(loginBody, want) {
+			t.Errorf("/login sem %q", want)
+		}
+	}
+
+	// Página autenticada exibe a marca e a data editorial por extenso.
+	_, c := doLogin(t, s, testPassword)
+	todayBody := authedGet(t, s, c, "/hoje").Body.String()
+	for _, want := range []string{"brand-mark", "terça, 8 de dezembro", "data-theme-toggle"} {
+		if !strings.Contains(todayBody, want) {
+			t.Errorf("/hoje sem %q", want)
+		}
+	}
+
+	// Favicon SVG e theme.js servidos com Cache-Control imutável.
+	for _, tc := range []struct {
+		path string
+		mime string
+		body string
+	}{
+		{"/static/favicon.svg?v=" + s.assetVersion, "image/svg+xml", "<svg"},
+		{"/static/theme.js?v=" + s.assetVersion, "javascript", "orga-theme"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, quer 200", tc.path, rec.Code)
+		}
+		if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+			t.Errorf("%s Cache-Control = %q, quer immutable", tc.path, cc)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, tc.mime) {
+			t.Errorf("%s Content-Type = %q, quer conter %q", tc.path, ct, tc.mime)
+		}
+		if !strings.Contains(rec.Body.String(), tc.body) {
+			t.Errorf("%s sem %q", tc.path, tc.body)
+		}
+	}
+}
+
+func TestCSPAllowsGoogleFontsWithoutInlineScripts(t *testing.T) {
+	s, _ := newTestServer(t)
+	_, c := doLogin(t, s, testPassword)
+	csp := authedGet(t, s, c, "/hoje").Header().Get("Content-Security-Policy")
+	for _, want := range []string{
+		"default-src 'self'",
+		"https://fonts.googleapis.com",
+		"font-src 'self' https://fonts.gstatic.com",
+	} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP sem %q: %s", want, csp)
+		}
+	}
+	scriptPart, _, _ := strings.Cut(csp, "; style-src")
+	if strings.Contains(scriptPart, "unsafe-inline") {
+		t.Errorf("script-src não deve permitir unsafe-inline: %s", csp)
 	}
 }
 
@@ -316,6 +396,207 @@ func TestDefaultsAreSafe(t *testing.T) {
 	}
 	if !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'self'") {
 		t.Error("faltou CSP")
+	}
+}
+
+type stubChatAgent struct {
+	fn func(ctx context.Context, chatID int64, text string, progress agent.ProgressFunc) (string, error)
+}
+
+func (a stubChatAgent) HandleWithProgress(ctx context.Context, chatID int64, text string, progress agent.ProgressFunc) (string, error) {
+	return a.fn(ctx, chatID, text, progress)
+}
+
+func postChatSSE(t *testing.T, s *Server, c *http.Cookie, csrf, msg string) *httptest.ResponseRecorder {
+	t.Helper()
+	form := url.Values{"csrf": {csrf}, "mensagem": {msg}}
+	req := httptest.NewRequest(http.MethodPost, "/conversa/stream", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "text/event-stream")
+	req.AddCookie(c)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func TestChatPageRequiresAuthAndRenders(t *testing.T) {
+	s, st := newTestServer(t)
+	ctx := context.Background()
+	// Mensagem de outro chat (Telegram) não pode vazar para /conversa.
+	if err := st.SaveMessage(ctx, 99999, "user", "segredo do telegram"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveMessage(ctx, webChatID, "user", "olá orga web"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, c := doLogin(t, s, testPassword)
+	rec := authedGet(t, s, c, "/conversa")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /conversa = %d, quer 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`id="chat-form"`, "chat.js?v=" + s.assetVersion, "olá orga web", `href="/conversa"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/conversa sem %q", want)
+		}
+	}
+	if strings.Contains(body, "segredo do telegram") {
+		t.Error("/conversa vazou histórico do Telegram")
+	}
+
+	// chat.js servido com Cache-Control imutável.
+	jsReq := httptest.NewRequest(http.MethodGet, "/static/chat.js?v="+s.assetVersion, nil)
+	jsRec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(jsRec, jsReq)
+	if jsRec.Code != http.StatusOK {
+		t.Fatalf("GET chat.js = %d, quer 200", jsRec.Code)
+	}
+	if cc := jsRec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("chat.js Cache-Control = %q, quer immutable", cc)
+	}
+}
+
+func TestChatStreamQuickCommands(t *testing.T) {
+	s, st := newTestServer(t)
+	ctx := context.Background()
+	_, c := doLogin(t, s, testPassword)
+	csrf := csrfFrom(t, authedGet(t, s, c, "/conversa").Body.String())
+
+	// Sem CSRF: 403.
+	form := url.Values{"mensagem": {"/hoje"}}
+	noCSRF := httptest.NewRequest(http.MethodPost, "/conversa/stream", strings.NewReader(form.Encode()))
+	noCSRF.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	noCSRF.AddCookie(c)
+	noCSRFRec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(noCSRFRec, noCSRF)
+	if noCSRFRec.Code != http.StatusForbidden {
+		t.Fatalf("sem csrf: status = %d, quer 403", noCSRFRec.Code)
+	}
+
+	// /nova cria tarefa e devolve cartão HTMX.
+	rec := postChatSSE(t, s, c, csrf, "/nova comprar café")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/nova status = %d, quer 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/event-stream") {
+		t.Fatalf("Content-Type = %q, quer text/event-stream", ct)
+	}
+	sseBody := rec.Body.String()
+	for _, want := range []string{"event: status", "event: done", "comprar café", "snooze-btn", "/tarefas/1/concluir"} {
+		if !strings.Contains(sseBody, want) {
+			t.Errorf("SSE /nova sem %q:\n%s", want, sseBody)
+		}
+	}
+
+	// /concluir 1 marca a tarefa como concluída.
+	doneRec := postChatSSE(t, s, c, csrf, "/concluir 1")
+	if doneRec.Code != http.StatusOK || !strings.Contains(doneRec.Body.String(), "concluída") {
+		t.Fatalf("/concluir falhou: %d\n%s", doneRec.Code, doneRec.Body.String())
+	}
+	gotTask, err := st.GetTask(ctx, 1)
+	if err != nil || gotTask.Status != domain.StatusDone {
+		t.Fatalf("tarefa #1 status = %q, err = %v", gotTask.Status, err)
+	}
+
+	// /hoje, /metas e /ajuda respondem via SSE sem chamar LLM.
+	for _, cmd := range []string{"/hoje", "/metas", "/ajuda"} {
+		r := postChatSSE(t, s, c, csrf, cmd)
+		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "event: done") {
+			t.Errorf("%s não concluiu SSE: %d\n%s", cmd, r.Code, r.Body.String())
+		}
+	}
+}
+
+func TestChatStreamWithAgentProgress(t *testing.T) {
+	s, st := newTestServer(t)
+	ctx := context.Background()
+	id, err := st.CreateTask(ctx, domain.Task{Title: "revisar plano", DueDate: "2026-12-08"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.SetAgent(stubChatAgent{fn: func(_ context.Context, chatID int64, text string, progress agent.ProgressFunc) (string, error) {
+		if chatID != webChatID {
+			t.Errorf("chatID = %d, quer %d", chatID, webChatID)
+		}
+		progress("reading", "Lendo suas tarefas e metas…")
+		progress("thinking", "Pensando na melhor resposta…")
+		progress("acting", "Aplicando mudanças na agenda…")
+		return "Pronto!\n\n✅ Tarefa #" + itoa(id) + " atualizada: revisar plano", nil
+	}})
+
+	_, c := doLogin(t, s, testPassword)
+	csrf := csrfFrom(t, authedGet(t, s, c, "/conversa").Body.String())
+
+	rec := postChatSSE(t, s, c, csrf, "atualiza minha tarefa")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, quer 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"Lendo suas tarefas e metas",
+		"Pensando na melhor resposta",
+		"Aplicando mudanças na agenda",
+		"event: done",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("SSE agente sem %q:\n%s", want, body)
+		}
+	}
+
+	// Extrai o JSON de event: done e confere o cartão da tarefa #id.
+	idx := strings.LastIndex(body, "event: done\ndata: ")
+	if idx < 0 {
+		t.Fatalf("event: done ausente:\n%s", body)
+	}
+	rawJSON := strings.TrimSpace(body[idx+len("event: done\ndata: "):])
+	var payload sseDonePayload
+	if err := json.Unmarshal([]byte(rawJSON), &payload); err != nil {
+		t.Fatalf("JSON inválido em done: %v\n%s", err, rawJSON)
+	}
+	if !strings.Contains(payload.TasksHTML, `id="task-`+itoa(id)+`"`) {
+		t.Errorf("tasks_html sem cartão da tarefa #%d:\n%s", id, payload.TasksHTML)
+	}
+}
+
+func TestChatClearOnlyRemovesWebHistory(t *testing.T) {
+	s, st := newTestServer(t)
+	ctx := context.Background()
+	if err := st.SaveMessage(ctx, 12345, "user", "mensagem telegram"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveMessage(ctx, webChatID, "user", "mensagem web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateTask(ctx, domain.Task{Title: "manter tarefa", DueDate: "2026-12-08"}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, c := doLogin(t, s, testPassword)
+	csrf := csrfFrom(t, authedGet(t, s, c, "/conversa").Body.String())
+
+	form := url.Values{"csrf": {csrf}}
+	req := httptest.NewRequest(http.MethodPost, "/conversa/limpar", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(c)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("limpar status = %d, quer 303", rec.Code)
+	}
+
+	webMsgs, _ := st.RecentMessages(ctx, webChatID, 10)
+	if len(webMsgs) != 0 {
+		t.Errorf("histórico web não foi limpo: %d", len(webMsgs))
+	}
+	tgMsgs, _ := st.RecentMessages(ctx, 12345, 10)
+	if len(tgMsgs) != 1 {
+		t.Errorf("histórico do Telegram foi afetado: %d", len(tgMsgs))
+	}
+	tasks, _ := st.ListOpenTasks(ctx, 10)
+	if len(tasks) != 1 {
+		t.Errorf("tarefas foram afetadas: %d", len(tasks))
 	}
 }
 

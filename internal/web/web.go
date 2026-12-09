@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,7 @@ const (
 // Server agrupa store, configuração e templates do dashboard.
 type Server struct {
 	st      *store.Store
+	ag      ChatAgent
 	secret  []byte
 	pass    []byte
 	secure  bool
@@ -53,18 +55,25 @@ type rowData struct {
 	ShowDue bool
 }
 
+// emptyData alimenta os estados vazios com microilustração contextual.
+type emptyData struct {
+	Kind string
+	Text string
+}
+
 // pageData alimenta o layout completo.
 type pageData struct {
-	Title   string
-	Nav     string
-	CSRF    string
-	Now     time.Time
-	Stats   store.Stats
-	Today   []domain.Task
-	Overdue []domain.Task
-	Done    []domain.Task
-	Goals   []domain.Goal
-	Flash   string
+	Title    string
+	Nav      string
+	CSRF     string
+	Now      time.Time
+	Stats    store.Stats
+	Today    []domain.Task
+	Overdue  []domain.Task
+	Done     []domain.Task
+	Goals    []domain.Goal
+	Messages []store.Message
+	Flash    string
 }
 
 // New cria o servidor HTTP do dashboard.
@@ -102,24 +111,36 @@ func (s *Server) SetClock(now func() time.Time) {
 	}
 }
 
+// SetAgent conecta o agente conversacional usado na aba /conversa.
+func (s *Server) SetAgent(ag ChatAgent) {
+	s.ag = ag
+}
+
 // Handler devolve o handler HTTP pronto para o ListenAndServe.
 func (s *Server) Handler() http.Handler {
 	return s.handler
 }
 
 func (s *Server) parseTemplates() error {
-	css, err := fs.ReadFile(assets, "static/app.css")
+	ver, err := staticVersion(assets)
 	if err != nil {
-		return fmt.Errorf("ler app.css: %w", err)
+		return err
 	}
-	sum := sha256.Sum256(css)
-	s.assetVersion = hex.EncodeToString(sum[:4])
+	s.assetVersion = ver
 
 	funcs := template.FuncMap{
-		"asset":    func(name string) string { return "/static/" + name + "?v=" + s.assetVersion },
-		"dateBR":   domain.DateBR,
+		"asset":      func(name string) string { return "/static/" + name + "?v=" + s.assetVersion },
+		"dateBR":     domain.DateBR,
+		"dateLongBR": func(t time.Time) string { return formatDateLongBR(t.In(s.loc)) },
+		"clockBR": func(t time.Time) string {
+			if t.IsZero() {
+				return ""
+			}
+			return t.In(s.loc).Format("15:04")
+		},
 		"dueLabel": func(due string) string { return domain.DueLabel(due, s.now().In(s.loc)) },
 		"pct":      func(g domain.Goal) int { return g.ProgressPercent() },
+		"empty":    func(kind, text string) emptyData { return emptyData{Kind: kind, Text: text} },
 		"timeBR": func(v any) string {
 			switch t := v.(type) {
 			case time.Time:
@@ -137,12 +158,9 @@ func (s *Server) parseTemplates() error {
 		},
 	}
 
-	s.pages = make(map[string]*template.Template, 5)
-	for _, name := range []string{"today", "overdue", "goals", "history", "login"} {
+	s.pages = make(map[string]*template.Template, 6)
+	for _, name := range []string{"today", "overdue", "goals", "history", "chat", "login"} {
 		files := []string{"templates/layout.html", "templates/partials.html", "templates/" + name + ".html"}
-		if name == "login" {
-			files = []string{"templates/layout.html", "templates/login.html"}
-		}
 		t, err := template.New(name+".html").Funcs(funcs).ParseFS(assets, files...)
 		if err != nil {
 			return fmt.Errorf("carregar template %s: %w", name, err)
@@ -150,6 +168,32 @@ func (s *Server) parseTemplates() error {
 		s.pages[name] = t
 	}
 	return nil
+}
+
+// staticVersion gera um hash curto determinístico sobre todos os estáticos embutidos.
+func staticVersion(fsys fs.FS) (string, error) {
+	entries, err := fs.ReadDir(fsys, "static")
+	if err != nil {
+		return "", fmt.Errorf("listar estáticos: %w", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	for _, name := range names {
+		raw, err := fs.ReadFile(fsys, "static/"+name)
+		if err != nil {
+			return "", fmt.Errorf("ler %s: %w", name, err)
+		}
+		h.Write([]byte(name))
+		h.Write([]byte{0})
+		h.Write(raw)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:4]), nil
 }
 
 func (s *Server) routes() http.Handler {
@@ -170,6 +214,9 @@ func (s *Server) routes() http.Handler {
 		http.Redirect(w, r, "/hoje", http.StatusSeeOther)
 	})
 	mux.HandleFunc("GET /hoje", s.handleToday)
+	mux.HandleFunc("GET /conversa", s.handleChatPage)
+	mux.HandleFunc("POST /conversa/stream", s.handleChatStream)
+	mux.HandleFunc("POST /conversa/limpar", s.handleChatClear)
 	mux.HandleFunc("GET /atrasadas", s.handleOverdue)
 	mux.HandleFunc("GET /metas", s.handleGoals)
 	mux.HandleFunc("GET /historico", s.handleHistory)
@@ -199,7 +246,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy",
-			"default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'")
+			"default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'self'")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -360,6 +407,15 @@ func (s *Server) handleGoals(w http.ResponseWriter, r *http.Request) {
 	sess, _ := s.session(r)
 	data := s.baseData(r, sess, "Metas", "goals")
 	ctx := r.Context()
+	now := s.now().In(s.loc)
+	today := now.Format(domain.DateLayout)
+
+	stats, err := s.st.Snapshot(ctx, today, startOfWeek(now).Format(domain.DateLayout))
+	if err != nil {
+		s.fail(w, "calcular estatísticas", err)
+		return
+	}
+	data.Stats = stats
 
 	goals, err := s.st.ListGoals(ctx, domain.GoalActive, 30)
 	if err != nil {
@@ -572,4 +628,13 @@ func startOfWeek(t time.Time) time.Time {
 	}
 	d := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 	return d.AddDate(0, 0, -(wd - 1))
+}
+
+var (
+	weekdaysBR = [...]string{"domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"}
+	monthsBR   = [...]string{"", "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"}
+)
+
+func formatDateLongBR(t time.Time) string {
+	return fmt.Sprintf("%s, %d de %s", weekdaysBR[t.Weekday()], t.Day(), monthsBR[t.Month()])
 }

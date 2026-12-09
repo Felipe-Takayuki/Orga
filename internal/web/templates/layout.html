@@ -3,29 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11110f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
   <title>{{.Title}} · Orga</title>
+  <link rel="icon" type="image/svg+xml" href="{{asset "favicon.svg"}}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500..600;1,9..144,400&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+  <script src="{{asset "theme.js"}}"></script>
   <link rel="stylesheet" href="{{asset "app.css"}}">
   <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+  {{if eq .Nav "chat"}}<script src="{{asset "chat.js"}}" defer></script>{{end}}
 </head>
 <body>
   {{if ne .Nav ""}}
   <header class="topbar">
-    <a class="brand" href="/hoje">Orga</a>
-    <nav class="nav">
+    <a class="brand" href="/hoje" aria-label="Orga — início">
+      {{template "orga-mark" "sm"}}
+      <span class="brand-name">Orga</span>
+    </a>
+    <nav class="nav" aria-label="Navegação principal">
       <a href="/hoje" class="{{if eq .Nav "today"}}active{{end}}">Hoje</a>
+      <a href="/conversa" class="{{if eq .Nav "chat"}}active{{end}}">Conversa</a>
       <a href="/atrasadas" class="{{if eq .Nav "overdue"}}active{{end}}">Atrasadas</a>
       <a href="/metas" class="{{if eq .Nav "goals"}}active{{end}}">Metas</a>
       <a href="/historico" class="{{if eq .Nav "history"}}active{{end}}">Histórico</a>
     </nav>
-    <form method="post" action="/logout" class="logout">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="link">Sair</button>
-    </form>
+    <div class="topbar-actions">
+      {{template "theme-toggle" .}}
+      <form method="post" action="/logout" class="logout">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" class="link">Sair</button>
+      </form>
+    </div>
   </header>
   {{end}}
   <main class="wrap">
-    <h1>{{.Title}}</h1>
+    {{if ne .Nav ""}}
+    <header class="page-head">
+      <h1>{{.Title}}</h1>
+      <time class="page-date">{{dateLongBR .Now}}</time>
+    </header>
     {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+    {{end}}
     {{template "content" .}}
   </main>
 </body>

@@ -46,8 +46,22 @@ func (a *Agent) SetClock(now func() time.Time) {
 	}
 }
 
+// ProgressFunc recebe atualizações de estágio durante o processamento do agente.
+type ProgressFunc func(stage, label string)
+
 // Handle processa uma mensagem livre do usuário e devolve o texto a enviar.
 func (a *Agent) Handle(ctx context.Context, chatID int64, text string) (string, error) {
+	return a.HandleWithProgress(ctx, chatID, text, nil)
+}
+
+// HandleWithProgress processa uma mensagem emitindo estágios reais para interfaces interativas.
+func (a *Agent) HandleWithProgress(ctx context.Context, chatID int64, text string, progress ProgressFunc) (string, error) {
+	emit := func(stage, label string) {
+		if progress != nil {
+			progress(stage, label)
+		}
+	}
+
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return "", fmt.Errorf("mensagem vazia")
@@ -56,6 +70,7 @@ func (a *Agent) Handle(ctx context.Context, chatID int64, text string) (string, 
 		a.log.Warn("não foi possível salvar mensagem do usuário", "erro", err)
 	}
 
+	emit("reading", "Lendo suas tarefas e metas…")
 	history, err := a.st.RecentMessages(ctx, chatID, 8)
 	if err != nil {
 		a.log.Warn("não foi possível carregar histórico", "erro", err)
@@ -70,6 +85,7 @@ func (a *Agent) Handle(ctx context.Context, chatID int64, text string) (string, 
 		{Role: "user", Content: a.buildContext(ctx, now, history, text)},
 	}
 
+	emit("thinking", "Pensando na melhor resposta…")
 	raw, err := a.llm.Chat(ctx, messages)
 	if err != nil {
 		a.log.Error("falha ao consultar o LLM", "erro", err)
@@ -81,6 +97,7 @@ func (a *Agent) Handle(ctx context.Context, chatID int64, text string) (string, 
 	resp, err := parseResponse(raw)
 	if err != nil {
 		a.log.Warn("resposta inválida; tentando reparo", "erro", err)
+		emit("repairing", "Ajustando os detalhes da resposta…")
 		resp, raw, err = a.repair(ctx, messages, raw, err)
 		if err != nil {
 			a.log.Error("reparo falhou", "erro", err)
@@ -93,8 +110,14 @@ func (a *Agent) Handle(ctx context.Context, chatID int64, text string) (string, 
 		}
 	}
 
+	if len(resp.Actions) == 0 && looksLikeCreateRequest(text) && asksToClarifyDue(resp.Reply) {
+		emit("repairing", "Ajustando os detalhes da resposta…")
+	}
 	resp, raw = a.maybeCreateAnyway(ctx, messages, raw, resp, text)
 
+	if len(resp.Actions) > 0 {
+		emit("acting", "Aplicando mudanças na agenda…")
+	}
 	lines := a.Execute(ctx, resp.Actions)
 	parts := make([]string, 0, 2)
 	if reply := sanitizeReply(resp.Reply); reply != "" {
@@ -113,11 +136,22 @@ func (a *Agent) Handle(ctx context.Context, chatID int64, text string) (string, 
 }
 
 func (a *Agent) repair(ctx context.Context, messages []ChatMessage, raw string, parseErr error) (Response, string, error) {
-	fix := append(append([]ChatMessage{}, messages...),
-		ChatMessage{Role: "assistant", Content: raw},
-		ChatMessage{Role: "user", Content: "Sua resposta anterior não era o JSON esperado (" + parseErr.Error() +
-			"). Responda novamente APENAS com o objeto JSON, sem markdown e sem comentários."},
-	)
+	fix := append([]ChatMessage{}, messages...)
+	if looksLikeJSONPayload(raw) {
+		// Evita devolver JSON truncado como turno anterior, o que induz o modelo a
+		// continuar do meio em vez de gerar o objeto completo do zero.
+		fix = append(fix, ChatMessage{
+			Role: "user",
+			Content: "Sua resposta anterior veio em JSON incompleto ou inválido (" + parseErr.Error() +
+				"). Responda novamente do zero APENAS com um único objeto JSON completo e válido, com \"reply\" curto (1 a 2 frases em linguagem natural), sem markdown e sem comentários.",
+		})
+	} else {
+		fix = append(fix,
+			ChatMessage{Role: "assistant", Content: raw},
+			ChatMessage{Role: "user", Content: "Sua resposta anterior não era o JSON esperado (" + parseErr.Error() +
+				"). Responda novamente APENAS com o objeto JSON, sem markdown e sem comentários."},
+		)
+	}
 	newRaw, err := a.llm.Chat(ctx, fix)
 	if err != nil {
 		return Response{}, raw, err
@@ -261,10 +295,15 @@ func (a *Agent) buildContext(ctx context.Context, now time.Time, history []store
 		b.WriteString("\nHistórico recente:\n")
 		for _, m := range history {
 			role := "Usuário"
+			content := strings.TrimSpace(m.Content)
 			if m.Role == "assistant" {
 				role = "Orga"
+				content = sanitizeReply(content)
+				if content == "" {
+					continue
+				}
 			}
-			fmt.Fprintf(&b, "%s: %s\n", role, clipRunes(strings.TrimSpace(m.Content), 400))
+			fmt.Fprintf(&b, "%s: %s\n", role, clipRunes(content, 400))
 		}
 	}
 

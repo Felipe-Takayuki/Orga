@@ -19,7 +19,7 @@
     {{end}}
   </ul>
   {{else}}
-  {{template "empty" "Nada concluído nos últimos 30 dias."}}
+  {{template "empty-state" (empty "history" "Nada concluído nos últimos 30 dias.")}}
   {{end}}
 </section>
 {{end}}

@@ -8,7 +8,7 @@
     {{range .Overdue}}{{template "task-row" (row . $.CSRF true)}}{{end}}
   </ul>
   {{else}}
-  {{template "empty" "Nada atrasado. Tudo em dia."}}
+  {{template "empty-state" (empty "overdue" "Nada atrasado. Tudo em dia.")}}
   {{end}}
 </section>
 {{end}}

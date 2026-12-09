@@ -1,0 +1,78 @@
+{{define "content"}}
+<section class="panel chat-shell" aria-label="Conversa com a Orga">
+  <header class="chat-bar">
+    <div class="chat-presence" id="chat-presence">
+      <span class="presence-dot" aria-hidden="true"></span>
+      <span id="chat-presence-label">Pronta para organizar</span>
+    </div>
+    <form method="post" action="/conversa/limpar" id="chat-clear-form" class="chat-clear" {{if not .Messages}}hidden{{end}}>
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="link">Limpar conversa</button>
+    </form>
+  </header>
+
+  <div class="chat-feed" id="chat-feed" aria-live="polite">
+    {{if not .Messages}}
+    <div class="chat-empty" id="chat-empty">
+      <div class="orga-live">
+        {{template "orga-mark" "lg"}}
+      </div>
+      <h2>O que vamos organizar hoje?</h2>
+      <p>Converse naturalmente ou dispare um comando rápido. Suas tarefas e metas ficam sincronizadas com o Telegram.</p>
+      <div class="chat-chips">
+        <button type="button" class="chip" data-prompt="/hoje">/hoje</button>
+        <button type="button" class="chip" data-prompt="/metas">/metas</button>
+        <button type="button" class="chip" data-prompt="Organize e planeje o meu dia">Planeje meu dia</button>
+        <button type="button" class="chip" data-prompt="O que está atrasado?">O que está atrasado?</button>
+        <button type="button" class="chip" data-prompt="/ajuda">/ajuda</button>
+      </div>
+    </div>
+    {{else}}
+      {{range .Messages}}
+        {{if eq .Role "user"}}
+        <article class="msg msg-user">
+          <div class="msg-bubble">
+            <p class="msg-text">{{.Content}}</p>
+          </div>
+          {{if not .CreatedAt.IsZero}}<time class="msg-time">{{clockBR .CreatedAt}}</time>{{end}}
+        </article>
+        {{else}}
+        <article class="msg msg-orga">
+          <div class="msg-avatar" aria-hidden="true">{{template "orga-mark" "sm"}}</div>
+          <div class="msg-col">
+            <div class="msg-bubble">
+              <p class="msg-text">{{.Content}}</p>
+            </div>
+            {{if not .CreatedAt.IsZero}}<time class="msg-time">{{clockBR .CreatedAt}}</time>{{end}}
+          </div>
+        </article>
+        {{end}}
+      {{end}}
+    {{end}}
+  </div>
+
+  <form method="post" action="/conversa/stream" id="chat-form" class="chat-composer">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="chat-shortcuts" aria-label="Atalhos rápidos">
+      <button type="button" class="shortcut" data-prompt="/hoje">/hoje</button>
+      <button type="button" class="shortcut" data-prompt="/metas">/metas</button>
+      <button type="button" class="shortcut" data-prefill="/nova ">/nova</button>
+      <button type="button" class="shortcut" data-prefill="/concluir ">/concluir</button>
+      <button type="button" class="shortcut" data-prompt="/ajuda">/ajuda</button>
+    </div>
+    <div class="chat-input-row">
+      <textarea id="chat-input" name="mensagem" rows="1" maxlength="2000"
+                placeholder="Escreva para a Orga ou use /hoje, /nova…"
+                aria-label="Mensagem para a Orga" required></textarea>
+      <button type="submit" id="chat-send" class="chat-send" aria-label="Enviar mensagem" title="Enviar (Enter)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 12h14"/>
+          <path d="M13 6l6 6-6 6"/>
+        </svg>
+      </button>
+    </div>
+  </form>
+
+  <template id="orga-mark-tpl">{{template "orga-mark" "sm"}}</template>
+</section>
+{{end}}

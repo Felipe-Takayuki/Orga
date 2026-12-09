@@ -8,7 +8,7 @@
     {{range .Today}}{{template "task-row" (row . $.CSRF false)}}{{end}}
   </ul>
   {{else}}
-  {{template "empty" "Nada agendado para hoje. Aproveite ou mande uma tarefa pelo Telegram."}}
+  {{template "empty-state" (empty "today" "Nada agendado para hoje. Aproveite ou mande uma tarefa pelo Telegram.")}}
   {{end}}
 </section>
 
@@ -35,7 +35,7 @@
   </ul>
   <p class="more"><a href="/metas">ver todas as metas</a></p>
   {{else}}
-  {{template "empty" "Nenhuma meta ativa. Crie uma conversando com o bot."}}
+  {{template "empty-state" (empty "goals" "Nenhuma meta ativa. Crie uma conversando com o bot.")}}
   {{end}}
 </section>
 {{end}}

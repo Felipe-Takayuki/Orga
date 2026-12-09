@@ -81,7 +81,7 @@ O dashboard pode ser exposto de duas formas: **Caddy** (HTTPS automático na pr�
 1. **DNS** (só no modo Caddy): aponte um subdomínio (ex.: `agente.seudominio.com`) com registro `A` para o IP da VPS. Libere as portas **80** e **443**.
 2. **Projeto**:
    ```bash
-   git clone <seu-repo> agente-tarefas
+   git clone https://github.com/Felipe-Takayuki/agente-tarefas.git
    cd agente-tarefas
    cp .env.example .env
    ```

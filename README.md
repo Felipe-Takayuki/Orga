@@ -1,4 +1,4 @@
-# Agente de Tarefas
+# Orga
 
 Organizador pessoal de tarefas e metas com **bot no Telegram**, **dashboard web** e **lembretes automáticos**. Um único binário Go, persistência local em SQLite e deploy leve em VPS com Docker Compose (Caddy para HTTPS automático ou túnel reverso).
 
@@ -81,8 +81,8 @@ O dashboard pode ser exposto de duas formas: **Caddy** (HTTPS automático na pr�
 1. **DNS** (só no modo Caddy): aponte um subdomínio (ex.: `agente.seudominio.com`) com registro `A` para o IP da VPS. Libere as portas **80** e **443**.
 2. **Projeto**:
    ```bash
-   git clone https://github.com/Felipe-Takayuki/agente-tarefas.git
-   cd agente-tarefas
+   git clone https://github.com/Felipe-Takayuki/Orga.git
+   cd Orga
    cp .env.example .env
    ```
 3. **`.env`** (mínimo):

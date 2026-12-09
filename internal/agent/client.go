@@ -104,7 +104,7 @@ func (c *Client) complete(ctx context.Context, model string, messages []ChatMess
 	}
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("HTTP-Referer", "https://github.com/Felipe-Takayuki/agente-tarefas")
+	req.Header.Set("HTTP-Referer", "https://github.com/Felipe-Takayuki/Orga")
 	req.Header.Set("X-Title", "Orga")
 
 	resp, err := c.http.Do(req)
